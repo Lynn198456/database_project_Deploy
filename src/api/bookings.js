@@ -5,7 +5,10 @@ export async function createBooking(payload) {
     method: "POST",
     body: JSON.stringify(payload)
   });
-  return data.id;
+  return {
+    bookingId: data.id,
+    paymentId: data.paymentId ?? null
+  };
 }
 
 export async function listBookings({ page = 1, limit = 100, userId } = {}) {

@@ -6,6 +6,7 @@ import QuickBooking from "../../components/admin/QuickBooking";
 import { listMovies } from "../../api/movies";
 import { listShowtimes } from "../../api/showtimes";
 import { listBookings } from "../../api/bookings";
+import { getRevenueSummary } from "../../api/payments";
 import "../../styles/admin/adminDashboard.css";
 
 const FALLBACK_POSTER =
@@ -96,6 +97,10 @@ export default function AdminDashboard() {
   const [moviesError, setMoviesError] = useState("");
   const [showtimes, setShowtimes] = useState([]);
   const [recentBookings, setRecentBookings] = useState([]);
+  const [search, setSearch] = useState("");
+  const [genre, setGenre] = useState("all");
+  const [range, setRange] = useState("week");
+  const [revenue, setRevenue] = useState({ total: 0, paidCount: 0 });
 
   useEffect(() => {
     let mounted = true;
@@ -136,19 +141,45 @@ export default function AdminDashboard() {
     };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadRevenue() {
+      try {
+        const summary = await getRevenueSummary("all");
+        if (!mounted) return;
+        setRevenue({
+          total: Number(summary.total || 0),
+          paidCount: Number(summary.paidCount || 0)
+        });
+      } catch {
+        if (!mounted) return;
+        setRevenue({ total: 0, paidCount: 0 });
+      }
+    }
+
+    loadRevenue();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const kpis = useMemo(
     () => [
       { color: "blue", icon: "🎬", label: "Now Showing", value: String(nowShowingMovies.length), hint: "From PostgreSQL" },
       { color: "green", icon: "🗓️", label: "Coming Soon", value: String(comingSoonMovies.length), hint: "From PostgreSQL" },
       { color: "purple", icon: "🎟️", label: "Total Movies", value: String(nowShowingMovies.length + comingSoonMovies.length), hint: "NOW_SHOWING + COMING_SOON" },
-      { color: "orange", icon: "💲", label: "Revenue", value: "-", hint: "Connect payments data" },
+      {
+        color: "orange",
+        icon: "💲",
+        label: "Revenue",
+        value: `฿${revenue.total.toFixed(2)}`,
+        hint: `Total from payments table (${revenue.paidCount} paid transaction${revenue.paidCount === 1 ? "" : "s"})`
+      },
     ],
-    [comingSoonMovies.length, nowShowingMovies.length]
+    [comingSoonMovies.length, nowShowingMovies.length, revenue.paidCount, revenue.total]
   );
-
-  const [search, setSearch] = useState("");
-  const [genre, setGenre] = useState("all");
-  const [range, setRange] = useState("week");
 
   const filteredMovies = nowShowingMovies.filter((m) => {
     const q = search.trim().toLowerCase();

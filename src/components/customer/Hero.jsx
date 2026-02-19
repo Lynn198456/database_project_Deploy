@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { listMovies } from "../../api/movies";
 
-const featuredMovie = {
+const FALLBACK_FEATURED_MOVIE = {
+  id: null,
   title: "The Last Adventure",
   desc:
     "An epic journey through space and time. Experience the ultimate adventure in stunning 4K with Dolby Atmos sound. A cinematic masterpiece that will leave you breathless.",
@@ -12,8 +15,48 @@ const featuredMovie = {
     "/assets/last-adventure.jpg",
 };
 
+function toDuration(minutes) {
+  const value = Number(minutes || 0);
+  if (!value || value < 1) return "-";
+  const h = Math.floor(value / 60);
+  const m = value % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function mapFeatured(movie) {
+  return {
+    id: movie.id,
+    title: movie.title || FALLBACK_FEATURED_MOVIE.title,
+    desc: movie.description || FALLBACK_FEATURED_MOVIE.desc,
+    age: movie.rating || "PG",
+    duration: toDuration(movie.duration_min),
+    status: movie.status === "NOW_SHOWING" ? "Now Showing" : "Coming Soon",
+    rating: movie.rating || "NR",
+    image: movie.poster_url || FALLBACK_FEATURED_MOVIE.image
+  };
+}
+
 export default function Hero() {
-  const navigate = useNavigate(); // ✅ ADD THIS
+  const navigate = useNavigate();
+  const [featuredMovie, setFeaturedMovie] = useState(FALLBACK_FEATURED_MOVIE);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadFeaturedMovie() {
+      try {
+        const movies = await listMovies({ status: "NOW_SHOWING", limit: 1 });
+        if (!mounted || movies.length === 0) return;
+        setFeaturedMovie(mapFeatured(movies[0]));
+      } catch (_error) {
+      }
+    }
+
+    loadFeaturedMovie();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   return (
     <section className="cf-hero">
@@ -24,7 +67,7 @@ export default function Hero() {
         </div>
 
         <h1 className="cf-heroTitle">
-          The Last <br /> Adventure
+          {featuredMovie.title}
         </h1>
 
         <p className="cf-heroDesc">{featuredMovie.desc}</p>
@@ -63,6 +106,11 @@ export default function Hero() {
           <button
             className="cf-heroBtn cf-heroBtn--secondary"
             type="button"
+            onClick={() =>
+              featuredMovie.id
+                ? navigate(`/customer/movies/${featuredMovie.id}`)
+                : navigate("/customer/movies")
+            }
           >
             <span className="cf-heroBtnIcon">ⓘ</span>
             More Info
@@ -77,6 +125,9 @@ export default function Hero() {
             className="cf-heroPoster"
             src={featuredMovie.image}
             alt={featuredMovie.title}
+            onError={(e) => {
+              e.currentTarget.src = FALLBACK_FEATURED_MOVIE.image;
+            }}
           />
         </div>
       </div>

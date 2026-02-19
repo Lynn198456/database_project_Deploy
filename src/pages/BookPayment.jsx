@@ -2,6 +2,9 @@ import "../styles/customer.css";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createBooking } from "../api/bookings";
+import { createPayment } from "../api/payments";
+import { getCurrentUser } from "../api/users";
+import { registerUser } from "../api/auth";
 
 export default function BookPaymentPage() {
   const navigate = useNavigate();
@@ -58,6 +61,20 @@ export default function BookPaymentPage() {
     qrPayload
   )}`;
 
+  function parseNameFromUser(userLike) {
+    const firstName = String(userLike?.firstName || "").trim();
+    const lastName = String(userLike?.lastName || "").trim();
+    if (firstName && lastName) return { firstName, lastName };
+
+    const localPart = String(userLike?.email || "").split("@")[0] || "customer";
+    const cleaned = localPart.replace(/[^a-zA-Z0-9]+/g, " ").trim();
+    const parts = cleaned ? cleaned.split(/\s+/) : ["Customer"];
+    return {
+      firstName: parts[0] || "Customer",
+      lastName: parts.slice(1).join(" ") || "User"
+    };
+  }
+
   async function completeBooking() {
     if (!booking) return;
 
@@ -69,7 +86,7 @@ export default function BookPaymentPage() {
       user = null;
     }
 
-    if (!user?.id) {
+    if (!user?.id && !user?.email) {
       alert("Please log in again to complete booking.");
       navigate("/login");
       return;
@@ -90,11 +107,47 @@ export default function BookPaymentPage() {
 
     try {
       setSubmitting(true);
+      let resolvedUser = null;
+      try {
+        resolvedUser = await getCurrentUser({
+          id: user?.id,
+          email: user?.email
+        });
+      } catch (error) {
+        if (!String(error?.message || "").toLowerCase().includes("user not found")) {
+          throw error;
+        }
+
+        const email = String(user?.email || "").trim().toLowerCase();
+        if (!email) {
+          throw new Error("User not found and email is missing. Please log in again.");
+        }
+
+        const { firstName, lastName } = parseNameFromUser(user);
+        const temporaryPassword = `Cinema${Date.now()}!`;
+
+        resolvedUser = await registerUser({
+          firstName,
+          lastName,
+          email,
+          phone: String(user?.phone || phone || "").trim(),
+          password: temporaryPassword,
+          confirmPassword: temporaryPassword,
+          role: "CUSTOMER"
+        });
+      }
+
+      if (!resolvedUser?.id) {
+        throw new Error("User account not found in database. Please log in again.");
+      }
+
+      localStorage.setItem("cinemaFlow_user", JSON.stringify(resolvedUser));
+
       const seatPrice = Number(booking.subtotal || 0) / seats.length;
       const paymentMethod = method === "bank" ? "ONLINE_BANKING" : "WALLET";
       const transactionRef = `PAY-${Date.now()}`;
-      const bookingId = await createBooking({
-        userId: user.id,
+      const { bookingId, paymentId } = await createBooking({
+        userId: resolvedUser.id,
         showtimeId: booking.showtimeId,
         status: "CONFIRMED",
         totalAmount: Number(booking.total || 0),
@@ -107,9 +160,25 @@ export default function BookPaymentPage() {
         }))
       });
 
+      let savedPaymentId = paymentId;
+      if (!savedPaymentId) {
+        savedPaymentId = await createPayment({
+          bookingId,
+          amount: Number(booking.total || 0),
+          method: paymentMethod,
+          status: "PAID",
+          transactionRef
+        });
+      }
+
+      if (!savedPaymentId) {
+        throw new Error("Payment was not saved. Please try again.");
+      }
+
       const newTicket = {
         id: `TKT-${bookingId}`,
         bookingId,
+        paymentId: savedPaymentId,
         movieTitle: booking.movieTitle,
         genre: booking.genre,
         date: booking.date,
