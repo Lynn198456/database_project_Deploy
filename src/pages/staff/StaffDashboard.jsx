@@ -32,6 +32,32 @@ function formatDueTime(timeValue) {
   return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
+function formatClockTimestamp(isoString) {
+  if (!isoString) return "-";
+  const value = new Date(isoString);
+  if (Number.isNaN(value.getTime())) return "-";
+  return value.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function readTimeClockState() {
+  try {
+    const raw = localStorage.getItem("cinemaFlow_staffTimeClock");
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function saveTimeClockState(state) {
+  localStorage.setItem("cinemaFlow_staffTimeClock", JSON.stringify(state));
+}
+
 const FALLBACK_STAFF = {
   name: "Staff User",
   role: "Box Office",
@@ -42,7 +68,16 @@ const FALLBACK_STAFF = {
 export default function StaffDashboard() {
   const staff = useMemo(() => getStaff() || FALLBACK_STAFF, []);
   const authUser = useMemo(() => getAuthUser(), []);
-  const [clockedIn, setClockedIn] = useState(false);
+  const [timeClock, setTimeClock] = useState(() => {
+    const stored = readTimeClockState();
+    return (
+      stored || {
+        isClockedIn: false,
+        clockInAt: null,
+        clockOutAt: null
+      }
+    );
+  });
   const [tasks, setTasks] = useState([]);
   const [taskLoading, setTaskLoading] = useState(true);
   const [taskError, setTaskError] = useState("");
@@ -123,6 +158,28 @@ export default function StaffDashboard() {
     })
     .slice(0, 4);
 
+  function handleClockIn() {
+    const now = new Date().toISOString();
+    const next = {
+      isClockedIn: true,
+      clockInAt: now,
+      clockOutAt: null
+    };
+    setTimeClock(next);
+    saveTimeClockState(next);
+  }
+
+  function handleClockOut() {
+    const now = new Date().toISOString();
+    const next = {
+      isClockedIn: false,
+      clockInAt: timeClock.clockInAt,
+      clockOutAt: now
+    };
+    setTimeClock(next);
+    saveTimeClockState(next);
+  }
+
   return (
     <div className="staff-page">
       <StaffNavbar />
@@ -133,16 +190,23 @@ export default function StaffDashboard() {
             <div>
               <h3>🕒 Time Clock</h3>
               <p className="muted">
-                You are currently <strong>{clockedIn ? "clocked in ✅" : "clocked out"}</strong>.
+                You are currently <strong>{timeClock.isClockedIn ? "clocked in ✅" : "clocked out"}</strong>.
+              </p>
+              <p className="muted" style={{ marginTop: 4 }}>
+                {timeClock.isClockedIn
+                  ? `Clocked in at ${formatClockTimestamp(timeClock.clockInAt)}`
+                  : timeClock.clockOutAt
+                    ? `Last clock out: ${formatClockTimestamp(timeClock.clockOutAt)}`
+                    : "Tap Clock In to start your shift."}
               </p>
             </div>
 
-            {clockedIn ? (
-              <button className="btn-red" type="button" onClick={() => setClockedIn(false)}>
+            {timeClock.isClockedIn ? (
+              <button className="btn-red" type="button" onClick={handleClockOut}>
                 ⏹ Clock Out
               </button>
             ) : (
-              <button className="btn-green" type="button" onClick={() => setClockedIn(true)}>
+              <button className="btn-green" type="button" onClick={handleClockIn}>
                 ▶ Clock In
               </button>
             )}

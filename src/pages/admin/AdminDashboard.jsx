@@ -5,6 +5,7 @@ import AdminNavbar from "../../components/admin/AdminNavbar";
 import QuickBooking from "../../components/admin/QuickBooking";
 import { listMovies } from "../../api/movies";
 import { listShowtimes } from "../../api/showtimes";
+import { listBookings } from "../../api/bookings";
 import "../../styles/admin/adminDashboard.css";
 
 const FALLBACK_POSTER =
@@ -62,6 +63,31 @@ function mapShowtime(s) {
   };
 }
 
+function formatDateTime(value) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function mapBooking(b) {
+  return {
+    id: b.id,
+    customer: b.user_email || "-",
+    movie: b.movie_title || "-",
+    showtime: formatDateTime(b.start_time),
+    bookedAt: formatDateTime(b.booked_at),
+    amount: Number(b.total_amount || 0),
+    status: String(b.status || "PENDING").toUpperCase()
+  };
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [nowShowingMovies, setNowShowingMovies] = useState([]);
@@ -69,19 +95,21 @@ export default function AdminDashboard() {
   const [loadingMovies, setLoadingMovies] = useState(true);
   const [moviesError, setMoviesError] = useState("");
   const [showtimes, setShowtimes] = useState([]);
+  const [recentBookings, setRecentBookings] = useState([]);
 
   useEffect(() => {
     let mounted = true;
 
-    async function loadDashboardMovies() {
+    async function loadDashboardData() {
       try {
         setLoadingMovies(true);
         setMoviesError("");
 
-        const [nowShowing, comingSoon, dbShowtimes] = await Promise.all([
+        const [nowShowing, comingSoon, dbShowtimes, bookings] = await Promise.all([
           listMovies({ status: "NOW_SHOWING", limit: 50 }),
           listMovies({ status: "COMING_SOON", limit: 50 }),
-          listShowtimes({ limit: 200 })
+          listShowtimes({ limit: 200 }),
+          listBookings({ limit: 20 })
         ]);
 
         if (!mounted) return;
@@ -89,6 +117,7 @@ export default function AdminDashboard() {
         setNowShowingMovies(nowShowing.map(mapMovie));
         setComingSoonMovies(comingSoon.map(mapMovie));
         setShowtimes(dbShowtimes.slice(0, 8).map(mapShowtime));
+        setRecentBookings(bookings.map(mapBooking).slice(0, 10));
       } catch (err) {
         if (mounted) {
           setMoviesError(err.message || "Failed to load movies from database.");
@@ -100,7 +129,7 @@ export default function AdminDashboard() {
       }
     }
 
-    loadDashboardMovies();
+    loadDashboardData();
 
     return () => {
       mounted = false;
@@ -292,6 +321,51 @@ export default function AdminDashboard() {
                         <tr>
                           <td colSpan={6} className="admin-muted" style={{ padding: 16 }}>
                             No showtimes found in schedules database.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="admin-section" style={{ marginTop: 22 }}>
+                <div className="admin-sectionHead">
+                  <h3>Recent Customer Bookings</h3>
+                  <div className="admin-muted">Live from PostgreSQL bookings table</div>
+                </div>
+
+                <div className="table-card">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Customer</th>
+                        <th>Movie</th>
+                        <th>Showtime</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Booked At</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recentBookings.map((b) => (
+                        <tr key={b.id}>
+                          <td>{b.customer}</td>
+                          <td>{b.movie}</td>
+                          <td>{b.showtime}</td>
+                          <td>฿{b.amount.toFixed(2)}</td>
+                          <td>
+                            <span className={`pill ${b.status === "CONFIRMED" ? "available" : b.status === "PENDING" ? "filling" : "soldout"}`}>
+                              {b.status}
+                            </span>
+                          </td>
+                          <td>{b.bookedAt}</td>
+                        </tr>
+                      ))}
+                      {recentBookings.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="admin-muted" style={{ padding: 16 }}>
+                            No customer bookings found yet.
                           </td>
                         </tr>
                       )}

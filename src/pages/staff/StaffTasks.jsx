@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "../../styles/staffTasks.css";
 import StaffNavbar from "../../components/staff/StaffNavbar";
-import { listStaffTasks, updateStaffTask } from "../../api/staffTasks";
+import { createStaffTask, listStaffTasks, updateStaffTask } from "../../api/staffTasks";
 
 function getAuthUser() {
   try {
@@ -39,7 +39,15 @@ export default function StaffTasks() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingTaskId, setUpdatingTaskId] = useState(null);
+  const [creatingTask, setCreatingTask] = useState(false);
   const [error, setError] = useState("");
+  const [newTask, setNewTask] = useState({
+    title: "",
+    description: "",
+    priority: "medium",
+    dueDate: "",
+    dueTime: ""
+  });
 
   const authUser = useMemo(() => getAuthUser(), []);
 
@@ -66,6 +74,45 @@ export default function StaffTasks() {
   useEffect(() => {
     loadTasks();
   }, []);
+
+  async function handleCreateTask(e) {
+    e.preventDefault();
+    if (!newTask.title.trim()) {
+      setError("Task title is required.");
+      return;
+    }
+    if (!authUser?.email) {
+      setError("Please log in as staff to create tasks.");
+      return;
+    }
+
+    try {
+      setCreatingTask(true);
+      setError("");
+      await createStaffTask({
+        email: authUser.email,
+        title: newTask.title.trim(),
+        description: newTask.description.trim(),
+        priority: newTask.priority,
+        dueDate: newTask.dueDate || null,
+        dueTime: newTask.dueTime || null,
+        status: "PENDING"
+      });
+
+      setNewTask({
+        title: "",
+        description: "",
+        priority: "medium",
+        dueDate: "",
+        dueTime: ""
+      });
+      await loadTasks();
+    } catch (err) {
+      setError(err.message || "Failed to create task.");
+    } finally {
+      setCreatingTask(false);
+    }
+  }
 
   async function toggleTask(task) {
     const nextStatus = task.status === "COMPLETED" ? "PENDING" : "COMPLETED";
@@ -110,6 +157,56 @@ export default function StaffTasks() {
             {error}
           </div>
         ) : null}
+
+        <div className="staff-card">
+          <div className="card-head">
+            <h3 className="card-title">➕ Add New Task</h3>
+          </div>
+
+          <form className="task-createForm" onSubmit={handleCreateTask}>
+            <input
+              className="task-createInput"
+              placeholder="Task title"
+              value={newTask.title}
+              onChange={(e) => setNewTask((prev) => ({ ...prev, title: e.target.value }))}
+            />
+
+            <input
+              className="task-createInput"
+              placeholder="Description (optional)"
+              value={newTask.description}
+              onChange={(e) => setNewTask((prev) => ({ ...prev, description: e.target.value }))}
+            />
+
+            <select
+              className="task-createInput"
+              value={newTask.priority}
+              onChange={(e) => setNewTask((prev) => ({ ...prev, priority: e.target.value }))}
+            >
+              <option value="low">Low priority</option>
+              <option value="medium">Medium priority</option>
+              <option value="high">High priority</option>
+            </select>
+
+            <input
+              className="task-createInput"
+              type="date"
+              value={newTask.dueDate}
+              onChange={(e) => setNewTask((prev) => ({ ...prev, dueDate: e.target.value }))}
+            />
+
+            <input
+              className="task-createInput"
+              type="time"
+              value={newTask.dueTime}
+              onChange={(e) => setNewTask((prev) => ({ ...prev, dueTime: e.target.value }))}
+            />
+
+            <button className="task-createBtn" type="submit" disabled={creatingTask}>
+              {creatingTask ? "Adding..." : "Add Task"}
+            </button>
+          </form>
+        </div>
 
         <div className="staff-card">
           <div className="card-head">
